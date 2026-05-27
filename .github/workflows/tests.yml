@@ -1,0 +1,62 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.3", "8.4"]
+        scout: ["^10.0", "^11.0"]
+        stability: [prefer-lowest, prefer-stable]
+        exclude:
+          # Scout 11 dropped support for the lowest stable Laravel 11,
+          # so prefer-lowest + scout 11 can pull incompatible deps.
+          - scout: "^11.0"
+            stability: prefer-lowest
+
+    name: "PHP ${{ matrix.php }} · Scout ${{ matrix.scout }} · ${{ matrix.stability }}"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: dom, curl, libxml, mbstring, zip, pdo, sqlite, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: php-${{ matrix.php }}-scout-${{ matrix.scout }}-${{ matrix.stability }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: |
+            php-${{ matrix.php }}-scout-${{ matrix.scout }}-${{ matrix.stability }}-
+            php-${{ matrix.php }}-scout-${{ matrix.scout }}-
+
+      - name: Require specific Scout version
+        run: |
+          composer require "laravel/scout:${{ matrix.scout }}" \
+            --no-interaction \
+            --no-update
+
+      - name: Install dependencies
+        run: |
+          composer update \
+            --${{ matrix.stability }} \
+            --prefer-dist \
+            --no-interaction
+
+      - name: Run tests
+        run: vendor/bin/pest --colors=always
